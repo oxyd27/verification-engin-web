@@ -845,6 +845,56 @@
                 alert("Erreur lors du déplacement de l'onglet dans Firebase.");
             }
         };
+		window.deplacerTuile = async function(enginId, catNiveau2KeyActive, tuileKey, direction) {
+            if (!estAdmin()) {
+                alert("Action réservée au profil ADMIN.");
+                return;
+            }
+            const catsEngin = toutesLesCategories[enginId];
+            if (!catsEngin) return;
+
+            const catActuelle = catsEngin[catNiveau2KeyActive];
+            if (!catActuelle) return;
+
+            const idsCatActuelle = [catActuelle.id, catActuelle.key || catNiveau2KeyActive].filter(Boolean);
+
+            let toutesCats = [];
+            for (let key in catsEngin) {
+                if (catsEngin[key]) {
+                    toutesCats.push({
+                        key: key,
+                        id: catsEngin[key].id || key,
+                        ...catsEngin[key]
+                    });
+                }
+            }
+            toutesCats.sort((a, b) => (Number(a.ordre) || 0) - (Number(b.ordre) || 0));
+
+            const enfantsNiveau3 = toutesCats.filter(c => c.parentId && idsCatActuelle.includes(c.parentId));
+            const indexActuel = enfantsNiveau3.findIndex(c => c.key === tuileKey || c.id === tuileKey);
+            if (indexActuel === -1) return;
+
+            const indexCible = indexActuel + direction;
+            if (indexCible < 0 || indexCible >= enfantsNiveau3.length) return;
+
+            const temp = enfantsNiveau3[indexActuel];
+            enfantsNiveau3[indexActuel] = enfantsNiveau3[indexCible];
+            enfantsNiveau3[indexCible] = temp;
+
+            const promesses = [];
+            enfantsNiveau3.forEach((tuile, nouvelOrdre) => {
+                toutesLesCategories[enginId][tuile.key].ordre = nouvelOrdre;
+                promesses.push(update(ref(db, `categories/${enginId}/${tuile.key}`), { ordre: nouvelOrdre }));
+            });
+
+            try {
+                await Promise.all(promesses);
+                afficherOngletMateriel(enginId, catNiveau2KeyActive);
+            } catch (e) {
+                console.error("Erreur déplacement tuile :", e);
+                alert("Erreur lors du réordonnancement de la tuile dans Firebase.");
+            }
+        };
 
         window.ajouterPointMeca = async function(enginId) {
             if (!estAdmin()) {
@@ -1489,9 +1539,13 @@
                     const nomTuileEchappe = (enfant.nom || "pochette").replace(/'/g, "\\'");
                     const itemsEnfant = entreesMateriels.filter(([, item]) => idsEnfant.includes(item.categorieId));
                     const tuileId = `tuile-${enginId}-${index}`;
+                    const estPremiereTuile = index === 0;
+                    const estDerniereTuile = index === enfantsNiveau3.length - 1;
 
                     const boutonsAdminTuile = estAdmin()
                         ? `
+                            <button type="button" class="btn-fleche-onglet" ${estPremiereTuile ? 'disabled' : ''} onclick="event.stopPropagation(); deplacerTuile('${enginId}', '${catActuelle.key}', '${enfant.key}', -1)" title="Monter">↑</button>
+                            <button type="button" class="btn-fleche-onglet" ${estDerniereTuile ? 'disabled' : ''} onclick="event.stopPropagation(); deplacerTuile('${enginId}', '${catActuelle.key}', '${enfant.key}', 1)" title="Descendre">↓</button>
                             <button type="button" class="btn-ajout-tuile" onclick="event.stopPropagation(); ajouterMateriel('${enginId}', '${idCibleTuile}', '${nomTuileEchappe}', '${catActuelle.key}')">+ Matériel</button>
                             <button type="button" class="btn-fleche-onglet" onclick="event.stopPropagation(); modifierCategorie('${enginId}', '${enfant.key}', '${catActuelle.key}')">Modif.</button>
                             <button type="button" class="btn-suppr-tuile" onclick="event.stopPropagation(); supprimerCategorie('${enginId}', '${enfant.key}', false)">Suppr.</button>
